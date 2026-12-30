@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0e5a63">
+<title>সাথী — আপনার সহকারী</title>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#eef5f4;--card:#fff;--ink:#102a2d;--brand:#0e5a63;--hi:#f2b33d}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1f22;--card:#173035;--ink:#e8f3f2}}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font:16px/1.6 'Hind Siliguri',sans-serif;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;max-width:560px;margin:auto}
+header{background:var(--brand);color:#fff;padding:10px 16px;font-size:22px;font-weight:600}
+main{flex:1;overflow:auto;padding:14px}
+section{display:none}section.on{display:block}
+nav{display:flex;background:var(--card)}
+nav button{flex:1;background:none;color:inherit;border-top:3px solid transparent;border-radius:0}
+nav button.on{border-color:var(--hi);font-weight:600}
+button,input,select{font:inherit;padding:10px;border-radius:10px;border:1px solid #7a999c66}
+button{background:var(--brand);color:#fff;cursor:pointer;border:0}
+input,select{background:var(--card);color:var(--ink);width:100%;margin-bottom:8px}
+.msg{background:var(--card);padding:10px 14px;border-radius:14px;margin:8px 30px 8px 0;white-space:pre-wrap}
+.me{margin:8px 0 8px 30px;background:var(--brand);color:#fff}
+.bar{display:flex;gap:8px;padding:8px;background:var(--bg)}.bar input{margin:0}
+.row{display:flex;justify-content:space-between;gap:8px;background:var(--card);padding:8px 12px;border-radius:10px;margin:6px 0}
+</style>
+</head>
+<body>
+<header>সাথী</header>
+<main>
+<section id="chat" class="on"><div id="log"><div class="msg">আসসালামু আলাইকুম! শুরু করতে “সেটিংস”-এ আপনার Gemini API key দিন।</div></div></section>
+<section id="notes"><input id="note" placeholder="নোট লিখুন"><button onclick="addNote()">নোট রাখুন</button><div id="noteList"></div></section>
+<section id="money">
+<input id="what" placeholder="বিবরণ"><input id="amt" type="number" inputmode="decimal" placeholder="টাকা">
+<select id="type"><option value="1">আয়</option><option value="-1">খরচ</option></select>
+<button onclick="addMoney()">হিসাবে যোগ করুন</button><h3 id="total"></h3><div id="moneyList"></div></section>
+<section id="tools">
+<input id="phone" type="tel" placeholder="ফোন নম্বর (01XXXXXXXXX)">
+<button onclick="call()">কল করুন</button> <button onclick="wa()">WhatsApp খুলুন</button>
+<h3>আবহাওয়া</h3><button onclick="weather()">আমার এলাকার আবহাওয়া দেখুন</button><p id="wx"></p></section>
+<section id="set">
+<input id="key" type="password" placeholder="Gemini API key">
+<input id="model" placeholder="মডেলের নাম">
+<button onclick="saveSet()">সেভ করুন</button> <span id="saved"></span>
+<p><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">ফ্রি API key নিন</a>। Key শুধু এই ফোনের ব্রাউজারে থাকে। কারও সাথে শেয়ার করবেন না।</p></section>
+</main>
+<div class="bar" id="bar"><button onclick="listen()" aria-label="মুখে বলুন">🎤</button><input id="q" placeholder="লিখুন বা বলুন"><button onclick="send()">পাঠান</button></div>
+<nav></nav>
+<script>
+const $=id=>document.getElementById(id);
+const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{alert('সেভ করা যায়নি')}};
+[['chat','চ্যাট'],['notes','নোট'],['money','হিসাব'],['tools','টুলস'],['set','সেটিংস']].forEach(([id,t],i)=>{
+  const b=document.createElement('button');b.textContent=t;if(!i)b.className='on';
+  b.onclick=()=>{document.querySelectorAll('section,nav button').forEach(e=>e.classList.remove('on'));$(id).classList.add('on');b.classList.add('on');$('bar').style.display=id==='chat'?'flex':'none'};
+  document.querySelector('nav').append(b)});
+
+let history=[],busy=false;
+function bubble(t,me){const d=document.createElement('div');d.className='msg'+(me?' me':'');d.textContent=t;$('log').append(d);d.scrollIntoView();return d}
+async function send(voice){
+  const text=$('q').value.trim();if(!text||busy)return;
+  const key=get('key','');if(!key){bubble('আগে সেটিংস-এ API key দিন।');return}
+  busy=true;$('q').value='';bubble(text,true);const out=bubble('ভাবছি…');
+  const turn={role:'user',parts:[{text}]};
+  try{
+    const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(get('model','gemini-flash-latest'))}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({systemInstruction:{parts:[{text:'তুমি সাথী, একজন সহায়ক বাংলা সহকারী। ব্যবহারকারীর ভাষায় সংক্ষেপে উত্তর দাও।'}]},contents:[...history.slice(-12),turn]})});
+    const j=await r.json();if(!r.ok)throw Error(j.error?.message||r.status);
+    const a=j.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('');if(!a)throw Error('কোনো উত্তর আসেনি');
+    history.push(turn,{role:'model',parts:[{text:a}]});out.textContent=a;
+    if(voice===true){const u=new SpeechSynthesisUtterance(a);u.lang='bn-BD';speechSynthesis.speak(u)}
+  }catch(e){out.textContent='সমস্যা হয়েছে: '+e.message}
+  busy=false;
+}
+$('q').onkeydown=e=>{if(e.key==='Enter')send()};
+function listen(){
+  const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!R){bubble('এই ব্রাউজারে ভয়েস নেই। Chrome ব্যবহার করুন।');return}
+  const r=new R();r.lang='bn-BD';
+  r.onresult=e=>{$('q').value=e.results[0][0].transcript;send(true)};
+  r.onerror=()=>bubble('শোনা যায়নি। মাইকের অনুমতি দেখে আবার চেষ্টা করুন।');r.start();
+}
+function list(k,box,fmt){$(box).textContent='';get(k,[]).forEach((x,i)=>{
+  const d=document.createElement('div');d.className='row';const s=document.createElement('span');s.textContent=fmt(x);
+  const b=document.createElement('button');b.textContent='মুছুন';b.onclick=()=>{const a=get(k,[]);a.splice(i,1);put(k,a);draw()};
+  d.append(s,b);$(box).append(d)})}
+function draw(){list('notes','noteList',x=>x);list('money','moneyList',x=>`${x.w}: ${x.a>0?'+':''}${x.a} ৳`);
+  $('total').textContent='ব্যালেন্স: '+get('money',[]).reduce((s,x)=>s+x.a,0).toFixed(2)+' ৳'}
+function addNote(){const v=$('note').value.trim();if(!v)return;put('notes',[v,...get('notes',[])]);$('note').value='';draw()}
+function addMoney(){const w=$('what').value.trim(),a=Math.abs(+$('amt').value);if(!w||!a)return;put('money',[{w,a:a*$('type').value},...get('money',[])]);$('what').value=$('amt').value='';draw()}
+const num=()=>$('phone').value.replace(/[^\d+]/g,'');
+function call(){if(num())location.href='tel:'+num()}
+function wa(){let n=num().replace('+','');if(!n)return;if(n.startsWith('0'))n='88'+n;window.open('https://wa.me/'+n)}
+function weather(){$('wx').textContent='দেখছি…';
+  const fail=()=>$('wx').textContent='আবহাওয়া আনা যায়নি। লোকেশন ও ইন্টারনেট চালু করুন।';
+  navigator.geolocation.getCurrentPosition(async p=>{try{
+    const j=await(await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.coords.latitude}&longitude=${p.coords.longitude}&current=temperature_2m,relative_humidity_2m`)).json();
+    $('wx').textContent=`তাপমাত্রা ${j.current.temperature_2m}°C, আর্দ্রতা ${j.current.relative_humidity_2m}%`}catch{fail()}},fail)}
+function saveSet(){put('key',$('key').value.trim());put('model',$('model').value.trim()||'gemini-flash-latest');$('saved').textContent='সেভ হয়েছে'}
+$('key').value=get('key','');$('model').value=get('model','gemini-flash-latest');draw();
+</script>
+</body>
+</html>
